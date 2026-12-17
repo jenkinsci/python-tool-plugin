@@ -4,6 +4,7 @@ import hudson.AbortException;
 import hudson.EnvVars;
 import hudson.FilePath;
 import hudson.Launcher;
+import hudson.Platform;
 import hudson.model.Computer;
 import hudson.model.Node;
 import hudson.model.TaskListener;
@@ -104,10 +105,15 @@ public class WithPythonStepExecution extends StepExecution implements Serializab
             translated.buildEnvVars(toolEnv);
 
             basePythonHome = translated.getHome();
-            basePythonExe = translated.getExecutable(launcher);
+            EnvVars resolvedToolEnv = new EnvVars();
+            if (launcher != null) {
+                basePythonExe = translated.getExecutable(launcher);
+                resolvedToolEnv.setPlatform(launcher.isUnix() ? Platform.UNIX : Platform.WINDOWS);
+            }
 
-            // Resolve PATH+PYTHON before composing the PATH for CUDA, uv, and virtual environments.
-            additions.putAll(new EnvVars().overrideAll(toolEnv));
+            // Resolve PATH+PYTHON using the target agent's platform before composing CUDA, uv, and venv paths.
+            resolvedToolEnv.overrideAll(toolEnv);
+            additions.putAll(resolvedToolEnv);
 
             if (listener != null) {
                 listener.getLogger().println("[withPython] Injected Python environment for " + translated.getName() + " (home: " + (basePythonHome != null ? basePythonHome : "default") + ")");
@@ -130,7 +136,7 @@ public class WithPythonStepExecution extends StepExecution implements Serializab
             if (ws == null) {
                 throw new AbortException("[withPython] Workspace is required to provision virtual environment.");
             }
-            provisionVirtualenv(step, ws, node, launcher, listener, basePythonExe, uvExe, additions, deletions);
+            provisionVirtualenv(step, ws, node, launcher, listener, currentEnv, basePythonExe, uvExe, additions, deletions);
         }
 
         EnvironmentExpander expander = EnvironmentExpander.merge(
@@ -210,9 +216,12 @@ public class WithPythonStepExecution extends StepExecution implements Serializab
     }
 
     private void provisionVirtualenv(WithPythonStep step, FilePath ws, Node node, Launcher launcher,
-                                     TaskListener listener, String basePythonExe, String uvExe,
+                                     TaskListener listener, EnvVars currentEnv, String basePythonExe, String uvExe,
                                      Map<String, String> additions, Set<String> deletions)
             throws IOException, InterruptedException {
+        if (!ws.exists()) {
+            ws.mkdirs();
+        }
         String venvSpec = step.getVenv();
         FilePath venvDir = ws.child(venvSpec);
 
@@ -259,10 +268,7 @@ public class WithPythonStepExecution extends StepExecution implements Serializab
                 cmd.add(venvDir.getRemote());
             }
 
-            EnvVars execEnv = new EnvVars();
-            for (Map.Entry<String, String> entry : additions.entrySet()) {
-                execEnv.put(entry.getKey(), entry.getValue());
-            }
+            EnvVars execEnv = buildVenvExecutionEnv(currentEnv, additions);
 
             Launcher.ProcStarter ps = launcher.launch()
                     .cmds(cmd)
@@ -398,6 +404,40 @@ public class WithPythonStepExecution extends StepExecution implements Serializab
         );
     }
 
+    static EnvVars buildVenvExecutionEnv(EnvVars currentEnv, Map<String, String> additions) {
+        EnvVars execEnv = currentEnv != null ? new EnvVars(currentEnv) : new EnvVars();
+        for (Map.Entry<String, String> entry : additions.entrySet()) {
+            String key = entry.getKey();
+            String val = entry.getValue();
+            if (val == null) {
+                continue;
+            }
+            if (isPathListVar(key)) {
+                String existing = execEnv.get(key);
+                if (existing != null && !existing.isEmpty()) {
+                    boolean isWin = val.contains(";") || existing.contains(";");
+                    String sep = isWin ? ";" : ":";
+                    execEnv.put(key, val + sep + existing);
+                } else {
+                    // Use Jenkins' KEY+SUFFIX convention so ProcStarter prepends onto the agent's
+                    // base environment instead of replacing it when currentEnv lacks the variable.
+                    execEnv.put(key + "+PYTHON", val);
+                }
+            } else {
+                execEnv.put(key, val);
+            }
+        }
+        return execEnv;
+    }
+
+    private static boolean isPathListVar(String key) {
+        return "PATH".equalsIgnoreCase(key)
+                || "LD_LIBRARY_PATH".equalsIgnoreCase(key)
+                || "CPATH".equalsIgnoreCase(key)
+                || "INCLUDE".equalsIgnoreCase(key)
+                || "LIB".equalsIgnoreCase(key);
+    }
+
     private static class PythonEnvironmentExpander extends EnvironmentExpander implements Serializable {
         private static final long serialVersionUID = 1L;
         private final Map<String, String> additions;
@@ -419,8 +459,7 @@ public class WithPythonStepExecution extends StepExecution implements Serializab
                     continue;
                 }
                 String val = entry.getValue();
-                if ("PATH".equalsIgnoreCase(key) || "LD_LIBRARY_PATH".equalsIgnoreCase(key)
-                        || "CPATH".equalsIgnoreCase(key) || "INCLUDE".equalsIgnoreCase(key) || "LIB".equalsIgnoreCase(key)) {
+                if (isPathListVar(key)) {
                     String existing = env.get(key);
                     if (existing != null && !existing.isEmpty()) {
                         boolean isWin = val.contains(";") || existing.contains(";");
