@@ -36,6 +36,9 @@ class WithPythonStepTest {
         WorkflowRun build = jenkins.buildAndAssertStatus(Result.SUCCESS, job);
         assertNotNull(build);
         jenkins.assertLogContains("ENV_PYTHONHOME=" + dummyHome.getAbsolutePath(), build);
+        String home = dummyHome.getAbsolutePath();
+        String pythonPath = File.separatorChar == '\\' ? home + ";" + home + "\\Scripts" : home + "/bin";
+        jenkins.assertLogContains("ENV_PATH=" + pythonPath + File.pathSeparator, build);
         jenkins.assertLogContains("[withPython] Injected Python environment for MockPython", build);
     }
 

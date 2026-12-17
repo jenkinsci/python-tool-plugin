@@ -106,9 +106,8 @@ public class WithPythonStepExecution extends StepExecution implements Serializab
             basePythonHome = translated.getHome();
             basePythonExe = translated.getExecutable(launcher);
 
-            for (Map.Entry<String, String> e : toolEnv.entrySet()) {
-                additions.put(e.getKey(), e.getValue());
-            }
+            // Resolve PATH+PYTHON before composing the PATH for CUDA, uv, and virtual environments.
+            additions.putAll(new EnvVars().overrideAll(toolEnv));
 
             if (listener != null) {
                 listener.getLogger().println("[withPython] Injected Python environment for " + translated.getName() + " (home: " + (basePythonHome != null ? basePythonHome : "default") + ")");

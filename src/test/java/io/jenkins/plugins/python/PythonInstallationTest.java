@@ -1,6 +1,7 @@
 package io.jenkins.plugins.python;
 
 import hudson.EnvVars;
+import hudson.Platform;
 import hudson.tools.InstallSourceProperty;
 import hudson.tools.ToolInstaller;
 import hudson.tools.ToolInstallerDescriptor;
@@ -14,6 +15,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PythonInstallationTest {
@@ -21,29 +23,45 @@ class PythonInstallationTest {
     @Test
     void testBuildEnvVarsUnix() {
         PythonInstallation tool = new PythonInstallation("Python-3.12", "/opt/tools/python", Collections.emptyList());
-        EnvVars env = new EnvVars();
-        env.put("PATH", "/usr/bin:/bin");
+        EnvVars toolEnv = new EnvVars();
+        tool.buildEnvVars(toolEnv);
 
-        tool.buildEnvVars(env);
+        EnvVars env = new EnvVars("PATH", "/usr/bin:/bin");
+        env.setPlatform(Platform.UNIX);
+        env.overrideAll(toolEnv);
 
         assertEquals("/opt/tools/python", env.get("PYTHONHOME"));
         assertEquals("/opt/tools/python", env.get("PYTHON_HOME"));
         assertEquals("1", env.get("PYTHONUNBUFFERED"));
-        assertTrue(env.get("PATH").startsWith("/opt/tools/python/bin:"), "Unix PATH should prepend /opt/tools/python/bin");
+        assertEquals("/opt/tools/python/bin:/usr/bin:/bin", env.get("PATH"));
     }
 
     @Test
     void testBuildEnvVarsWindows() {
         PythonInstallation tool = new PythonInstallation("Python-3.12", "C:\\tools\\python", Collections.emptyList());
-        EnvVars env = new EnvVars();
-        env.put("PATH", "C:\\Windows\\System32");
+        EnvVars toolEnv = new EnvVars();
+        tool.buildEnvVars(toolEnv);
 
-        tool.buildEnvVars(env);
+        EnvVars env = new EnvVars("PATH", "C:\\Windows\\System32");
+        env.setPlatform(Platform.WINDOWS);
+        env.overrideAll(toolEnv);
 
         assertEquals("C:\\tools\\python", env.get("PYTHONHOME"));
         assertEquals("C:\\tools\\python", env.get("PYTHON_HOME"));
         assertEquals("1", env.get("PYTHONUNBUFFERED"));
-        assertTrue(env.get("PATH").startsWith("C:\\tools\\python;C:\\tools\\python\\Scripts;"), "Windows PATH should prepend root and Scripts");
+        assertEquals("C:\\tools\\python;C:\\tools\\python\\Scripts", toolEnv.get("PATH+PYTHON"));
+        assertEquals("C:\\tools\\python;C:\\tools\\python\\Scripts;C:\\Windows\\System32", env.get("PATH"));
+    }
+
+    @Test
+    void testBuildEnvVarsLeavesPathForJenkinsToMerge() {
+        PythonInstallation tool = new PythonInstallation("Python-3.12", "/opt/tools/python", Collections.emptyList());
+        EnvVars env = new EnvVars();
+
+        tool.buildEnvVars(env);
+
+        assertNull(env.get("PATH"));
+        assertEquals("/opt/tools/python/bin", env.get("PATH+PYTHON"));
     }
 
     @Test

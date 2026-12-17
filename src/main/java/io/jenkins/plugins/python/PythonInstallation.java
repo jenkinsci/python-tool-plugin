@@ -50,16 +50,10 @@ public class PythonInstallation extends ToolInstallation implements
             env.put("PYTHONUNBUFFERED", "1");
 
             boolean isWin = home.contains("\\") || (home.length() > 1 && home.charAt(1) == ':');
-            String path = env.get("PATH");
-
             if (isWin) {
-                String winScripts = home + "\\Scripts";
-                String newPath = home + ";" + winScripts + (path != null && !path.isEmpty() ? ";" + path : "");
-                env.put("PATH", newPath);
+                env.put("PATH+PYTHON", home + ";" + home + "\\Scripts");
             } else {
-                String binUnix = home + "/bin";
-                String newPath = binUnix + (path != null && !path.isEmpty() ? ":" + path : "");
-                env.put("PATH", newPath);
+                env.put("PATH+PYTHON", home + "/bin");
             }
         }
     }
